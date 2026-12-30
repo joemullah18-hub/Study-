@@ -1,0 +1,1985 @@
+name: Build FocusedMode APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate FocusedMode Android Project
+        run: |
+          mkdir -p app/src/main/java/com/focusedmode/app/admin
+          mkdir -p app/src/main/java/com/focusedmode/app/data/db
+          mkdir -p app/src/main/java/com/focusedmode/app/receiver
+          mkdir -p app/src/main/java/com/focusedmode/app/service
+          mkdir -p app/src/main/java/com/focusedmode/app/ui/theme
+          mkdir -p app/src/main/java/com/focusedmode/app/viewmodel
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "FocusedMode"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.1.0" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.1.0" apply false
+              id("com.google.devtools.ksp") version "2.1.0-1.0.29" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+              id("com.google.devtools.ksp")
+          }
+
+          android {
+              namespace = "com.focusedmode.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.focusedmode.app"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
+              implementation(composeBom)
+              implementation("androidx.core:core-ktx:1.15.0")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+              implementation("androidx.activity:activity-compose:1.10.0")
+              implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+              implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+
+              val roomVersion = "2.6.1"
+              implementation("androidx.room:room-runtime:$roomVersion")
+              implementation("androidx.room:room-ktx:$roomVersion")
+              ksp("androidx.room:room-compiler:$roomVersion")
+
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/strings.xml
+          <resources>
+              <string name="app_name">FocusedMode</string>
+              <string name="device_admin_desc">Adds protection against accidental uninstallation during active focus sessions.</string>
+              <string name="accessibility_service_desc">Monitors the active app to block restricted apps and Android Settings during Strict Focus sessions.</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/themes.xml
+          <resources>
+              <style name="Theme.FocusedMode" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:statusBarColor">#0A0C12</item>
+                  <item name="android:navigationBarColor">#0A0C12</item>
+              </style>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/device_admin_receiver.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <device-admin>
+              <uses-policies>
+                  <force-lock />
+              </uses-policies>
+          </device-admin>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRetrieveInteractiveWindows"
+              android:canRetrieveWindowContent="false"
+              android:description="@string/accessibility_service_desc"
+              android:notificationTimeout="50" />
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission
+                  android:name="android.permission.PACKAGE_USAGE_STATS"
+                  tools:ignore="ProtectedPermissions" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+              <application
+                  android:name=".FocusedModeApp"
+                  android:allowBackup="false"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:label="@string/app_name"
+                  android:theme="@style/Theme.FocusedMode">
+
+                  <activity
+                      android:name=".ui.MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".ui.ActiveFocusActivity"
+                      android:exported="false"
+                      android:launchMode="singleTask"
+                      android:stateNotNeeded="true" />
+
+                  <service
+                      android:name=".service.FocusSessionService"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse">
+                      <property
+                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                          android:value="Focus timer countdown and session state tracking" />
+                  </service>
+
+                  <service
+                      android:name=".service.FocusAccessibilityService"
+                      android:exported="true"
+                      android:label="FocusedMode Guard"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_service_config" />
+                  </service>
+
+                  <receiver
+                      android:name=".admin.FocusDeviceAdminReceiver"
+                      android:description="@string/device_admin_desc"
+                      android:exported="true"
+                      android:label="FocusedMode Device Protection"
+                      android:permission="android.permission.BIND_DEVICE_ADMIN">
+                      <meta-data
+                          android:name="android.app.device_admin"
+                          android:resource="@xml/device_admin_receiver" />
+                      <intent-filter>
+                          <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                      </intent-filter>
+                  </receiver>
+
+                  <receiver
+                      android:name=".receiver.BootCompletedReceiver"
+                      android:directBootAware="true"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                          <action android:name="android.intent.action.TIME_SET" />
+                      </intent-filter>
+                  </receiver>
+
+                  <receiver
+                      android:name=".receiver.SessionExpireReceiver"
+                      android:exported="false" />
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/FocusedModeApp.kt
+          package com.focusedmode.app
+
+          import android.app.Application
+          import com.focusedmode.app.data.db.FocusDatabase
+          import com.focusedmode.app.data.db.FocusProfileEntity
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.flow.first
+          import kotlinx.coroutines.launch
+
+          class FocusedModeApp : Application() {
+              override fun onCreate() {
+                  super.onCreate()
+                  CoroutineScope(Dispatchers.IO).launch {
+                      val dao = FocusDatabase.getInstance(this@FocusedModeApp).focusDao()
+                      if (dao.observeProfiles().first().isEmpty()) {
+                          dao.upsertProfile(
+                              FocusProfileEntity(
+                                  name = "Deep Work",
+                                  durationMinutes = 45,
+                                  strictMode = true,
+                                  blockUninstallDuringSession = true,
+                                  allowedPackagesCsv = "",
+                                  accentHex = 0xFF6C63FF
+                              )
+                          )
+                          dao.upsertProfile(
+                              FocusProfileEntity(
+                                  name = "Study & Reading",
+                                  durationMinutes = 60,
+                                  strictMode = false,
+                                  blockUninstallDuringSession = false,
+                                  allowedPackagesCsv = "",
+                                  accentHex = 0xFF2DD4BF
+                              )
+                          )
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/data/db/Entities.kt
+          package com.focusedmode.app.data.db
+
+          import androidx.room.Entity
+          import androidx.room.PrimaryKey
+
+          @Entity(tableName = "focus_profiles")
+          data class FocusProfileEntity(
+              @PrimaryKey(autoGenerate = true) val id: Long = 0,
+              val name: String,
+              val durationMinutes: Int,
+              val strictMode: Boolean,
+              val blockUninstallDuringSession: Boolean,
+              val allowedPackagesCsv: String,
+              val accentHex: Long = 0xFF6C63FF
+          ) {
+              fun allowedPackagesSet(): Set<String> =
+                  allowedPackagesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+          }
+
+          @Entity(tableName = "focus_session_logs")
+          data class FocusSessionLogEntity(
+              @PrimaryKey(autoGenerate = true) val id: Long = 0,
+              val profileId: Long,
+              val profileName: String,
+              val startTimeEpochMs: Long,
+              val endTimeEpochMs: Long,
+              val plannedDurationMs: Long,
+              val actualDurationMs: Long,
+              val completed: Boolean
+          )
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/data/db/FocusDatabase.kt
+          package com.focusedmode.app.data.db
+
+          import android.content.Context
+          import androidx.room.*
+          import kotlinx.coroutines.flow.Flow
+
+          @Dao
+          interface FocusDao {
+              @Query("SELECT * FROM focus_profiles ORDER BY id ASC")
+              fun observeProfiles(): Flow<List<FocusProfileEntity>>
+
+              @Query("SELECT * FROM focus_profiles WHERE id = :id")
+              suspend fun getProfile(id: Long): FocusProfileEntity?
+
+              @Insert(onConflict = OnConflictStrategy.REPLACE)
+              suspend fun upsertProfile(profile: FocusProfileEntity): Long
+
+              @Delete
+              suspend fun deleteProfile(profile: FocusProfileEntity)
+
+              @Insert
+              suspend fun insertSessionLog(log: FocusSessionLogEntity)
+
+              @Query("SELECT * FROM focus_session_logs WHERE startTimeEpochMs >= :sinceEpochMs ORDER BY startTimeEpochMs DESC")
+              fun observeLogsSince(sinceEpochMs: Long): Flow<List<FocusSessionLogEntity>>
+          }
+
+          @Database(
+              entities = [FocusProfileEntity::class, FocusSessionLogEntity::class],
+              version = 1,
+              exportSchema = false
+          )
+          abstract class FocusDatabase : RoomDatabase() {
+              abstract fun focusDao(): FocusDao
+
+              companion object {
+                  @Volatile private var INSTANCE: FocusDatabase? = null
+
+                  fun getInstance(context: Context): FocusDatabase =
+                      INSTANCE ?: synchronized(this) {
+                          INSTANCE ?: Room.databaseBuilder(
+                              context.applicationContext,
+                              FocusDatabase::class.java,
+                              "focused_mode.db"
+                          ).build().also { INSTANCE = it }
+                      }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/data/SessionStateStore.kt
+          package com.focusedmode.app.data
+
+          import android.content.Context
+          import android.os.SystemClock
+
+          data class ActiveSessionState(
+              val isActive: Boolean,
+              val profileId: Long,
+              val profileName: String,
+              val startTimeEpochMs: Long,
+              val endTimeEpochMs: Long,
+              val plannedDurationMs: Long,
+              val strictMode: Boolean,
+              val blockUninstall: Boolean,
+              val allowedPackages: Set<String>,
+              val monotonicStartMs: Long
+          ) {
+              fun remainingMs(): Long = (endTimeEpochMs - System.currentTimeMillis()).coerceAtLeast(0L)
+          }
+
+          class SessionStateStore(context: Context) {
+              private val storageContext = context.createDeviceProtectedStorageContext()
+              private val prefs = storageContext.getSharedPreferences("active_session_prefs", Context.MODE_PRIVATE)
+
+              fun saveActiveSession(state: ActiveSessionState) {
+                  prefs.edit()
+                      .putBoolean(KEY_ACTIVE, state.isActive)
+                      .putLong(KEY_PROFILE_ID, state.profileId)
+                      .putString(KEY_PROFILE_NAME, state.profileName)
+                      .putLong(KEY_START_EPOCH, state.startTimeEpochMs)
+                      .putLong(KEY_END_EPOCH, state.endTimeEpochMs)
+                      .putLong(KEY_PLANNED_MS, state.plannedDurationMs)
+                      .putBoolean(KEY_STRICT, state.strictMode)
+                      .putBoolean(KEY_BLOCK_UNINSTALL, state.blockUninstall)
+                      .putStringSet(KEY_ALLOWED_PKGS, state.allowedPackages)
+                      .putLong(KEY_MONOTONIC_START, state.monotonicStartMs)
+                      .commit()
+              }
+
+              fun getActiveSession(): ActiveSessionState? {
+                  if (!prefs.getBoolean(KEY_ACTIVE, false)) return null
+                  return ActiveSessionState(
+                      isActive = true,
+                      profileId = prefs.getLong(KEY_PROFILE_ID, -1L),
+                      profileName = prefs.getString(KEY_PROFILE_NAME, "Focus") ?: "Focus",
+                      startTimeEpochMs = prefs.getLong(KEY_START_EPOCH, 0L),
+                      endTimeEpochMs = prefs.getLong(KEY_END_EPOCH, 0L),
+                      plannedDurationMs = prefs.getLong(KEY_PLANNED_MS, 0L),
+                      strictMode = prefs.getBoolean(KEY_STRICT, false),
+                      blockUninstall = prefs.getBoolean(KEY_BLOCK_UNINSTALL, false),
+                      allowedPackages = prefs.getStringSet(KEY_ALLOWED_PKGS, emptySet()) ?: emptySet(),
+                      monotonicStartMs = prefs.getLong(KEY_MONOTONIC_START, SystemClock.elapsedRealtime())
+                  )
+              }
+
+              fun clearSession() {
+                  prefs.edit().clear().commit()
+              }
+
+              companion object {
+                  private const val KEY_ACTIVE = "is_active"
+                  private const val KEY_PROFILE_ID = "profile_id"
+                  private const val KEY_PROFILE_NAME = "profile_name"
+                  private const val KEY_START_EPOCH = "start_epoch"
+                  private const val KEY_END_EPOCH = "end_epoch"
+                  private const val KEY_PLANNED_MS = "planned_ms"
+                  private const val KEY_STRICT = "strict_mode"
+                  private const val KEY_BLOCK_UNINSTALL = "block_uninstall"
+                  private const val KEY_ALLOWED_PKGS = "allowed_pkgs"
+                  private const val KEY_MONOTONIC_START = "monotonic_start"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/admin/FocusDeviceAdminReceiver.kt
+          package com.focusedmode.app.admin
+
+          import android.app.admin.DeviceAdminReceiver
+          import android.content.ComponentName
+          import android.content.Context
+          import android.content.Intent
+
+          class FocusDeviceAdminReceiver : DeviceAdminReceiver() {
+              override fun onDisableRequested(context: Context, intent: Intent): CharSequence {
+                  return "FocusedMode protection is active. Disabling Device Admin will weaken uninstall protection."
+              }
+
+              companion object {
+                  fun getComponentName(context: Context): ComponentName =
+                      ComponentName(context.applicationContext, FocusDeviceAdminReceiver::class.java)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/admin/FocusEnforcementManager.kt
+          package com.focusedmode.app.admin
+
+          import android.app.admin.DevicePolicyManager
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Build
+          import android.os.UserManager
+          import android.telecom.TelecomManager
+
+          class FocusEnforcementManager(private val context: Context) {
+
+              private val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+              private val admin = FocusDeviceAdminReceiver.getComponentName(context)
+
+              fun isDeviceOwner(): Boolean = dpm.isDeviceOwnerApp(context.packageName)
+
+              fun isDeviceAdmin(): Boolean = dpm.isAdminActive(admin)
+
+              fun getEssentialEmergencyPackages(): Set<String> {
+                  val essentials = mutableSetOf(
+                      context.packageName,
+                      "com.android.server.telecom",
+                      "com.android.phone",
+                      "com.android.incallui",
+                      "com.android.dialer",
+                      "com.google.android.dialer",
+                      "com.samsung.android.dialer",
+                      "com.samsung.android.incallui"
+                  )
+                  val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                  telecom?.defaultDialerPackage?.let { essentials.add(it) }
+
+                  val dialIntent = Intent(Intent.ACTION_DIAL)
+                  val resolved = context.packageManager.queryIntentActivities(dialIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                  resolved.forEach { essentials.add(it.activityInfo.packageName) }
+
+                  return essentials
+              }
+
+              fun applySessionPolicies(
+                  allowedUserPackages: Set<String>,
+                  strictMode: Boolean,
+                  blockUninstall: Boolean
+              ) {
+                  if (!isDeviceOwner()) return
+
+                  val essentialPackages = getEssentialEmergencyPackages()
+                  val allowlist = (allowedUserPackages + essentialPackages).toMutableSet()
+
+                  if (!strictMode) {
+                      allowlist.add("com.android.settings")
+                  }
+
+                  dpm.setUninstallBlocked(admin, context.packageName, blockUninstall || strictMode)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      dpm.setUserControlDisabledPackages(
+                          admin,
+                          if (blockUninstall || strictMode) listOf(context.packageName) else emptyList()
+                      )
+                  }
+
+                  if (strictMode) {
+                      dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+                      dpm.addUserRestriction(admin, UserManager.DISALLOW_UNINSTALL_APPS)
+                      dpm.addUserRestriction(admin, UserManager.DISALLOW_APPS_CONTROL)
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                          dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
+                      }
+                  }
+
+                  dpm.setLockTaskPackages(admin, allowlist.toTypedArray())
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      val features = if (strictMode) {
+                          DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
+                                  DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
+                                  DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD or
+                                  DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
+                      } else {
+                          DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
+                                  DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
+                                  DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
+                                  DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO
+                      }
+                      dpm.setLockTaskFeatures(admin, features)
+                  }
+
+                  val allLaunchable = queryAllLaunchablePackages()
+                  val toSuspend = allLaunchable.filter { pkg ->
+                      pkg !in allowlist && !isSystemRequiredPackage(pkg)
+                  }.toTypedArray()
+
+                  if (toSuspend.isNotEmpty()) {
+                      dpm.setPackagesSuspended(admin, toSuspend, true)
+                  }
+              }
+
+              fun clearSessionPolicies() {
+                  if (!isDeviceOwner()) return
+
+                  val allLaunchable = queryAllLaunchablePackages().toTypedArray()
+                  if (allLaunchable.isNotEmpty()) {
+                      dpm.setPackagesSuspended(admin, allLaunchable, false)
+                  }
+
+                  dpm.setLockTaskPackages(admin, emptyArray())
+                  dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+                  dpm.clearUserRestriction(admin, UserManager.DISALLOW_UNINSTALL_APPS)
+                  dpm.clearUserRestriction(admin, UserManager.DISALLOW_APPS_CONTROL)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      dpm.setUserControlDisabledPackages(admin, emptyList())
+                  }
+                  dpm.setUninstallBlocked(admin, context.packageName, false)
+              }
+
+              fun setPermanentSelfUninstallProtection(enabled: Boolean) {
+                  if (!isDeviceOwner()) return
+                  dpm.setUninstallBlocked(admin, context.packageName, enabled)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      dpm.setUserControlDisabledPackages(admin, if (enabled) listOf(context.packageName) else emptyList())
+                  }
+              }
+
+              private fun queryAllLaunchablePackages(): List<String> {
+                  val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                  return context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+                      .map { it.activityInfo.packageName }
+                      .distinct()
+              }
+
+              private fun isSystemRequiredPackage(pkg: String): Boolean {
+                  return pkg == "com.android.systemui" ||
+                          pkg == "com.google.android.packageinstaller" ||
+                          pkg == "com.android.packageinstaller"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/service/FocusAccessibilityService.kt
+          package com.focusedmode.app.service
+
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Intent
+          import android.view.accessibility.AccessibilityEvent
+          import com.focusedmode.app.admin.FocusEnforcementManager
+          import com.focusedmode.app.data.SessionStateStore
+          import com.focusedmode.app.ui.ActiveFocusActivity
+
+          class FocusAccessibilityService : AccessibilityService() {
+
+              private lateinit var sessionStore: SessionStateStore
+              private lateinit var enforcementManager: FocusEnforcementManager
+              private var lastRedirectMs = 0L
+
+              private val settingsAndInstallerPackages = setOf(
+                  "com.android.settings",
+                  "com.android.packageinstaller",
+                  "com.google.android.packageinstaller",
+                  "com.samsung.android.packageinstaller",
+                  "com.miui.securitycenter"
+              )
+
+              private val allowedSystemOverlays = setOf(
+                  "com.android.systemui",
+                  "com.google.android.permissioncontroller",
+                  "com.android.permissioncontroller"
+              )
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  sessionStore = SessionStateStore(this)
+                  enforcementManager = FocusEnforcementManager(this)
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+                  if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+                  val pkg = event.packageName?.toString() ?: return
+                  if (pkg == packageName) return
+
+                  val session = sessionStore.getActiveSession() ?: return
+                  if (!session.isActive || session.remainingMs() <= 0L) return
+
+                  if (pkg in allowedSystemOverlays) return
+                  if (pkg in enforcementManager.getEssentialEmergencyPackages()) return
+
+                  if (pkg in settingsAndInstallerPackages) {
+                      if (session.strictMode || session.blockUninstall) {
+                          redirectToFocusScreen()
+                      }
+                      return
+                  }
+
+                  if (pkg !in session.allowedPackages) {
+                      redirectToFocusScreen()
+                  }
+              }
+
+              private fun redirectToFocusScreen() {
+                  val now = System.currentTimeMillis()
+                  if (now - lastRedirectMs < 600L) return
+                  lastRedirectMs = now
+
+                  performGlobalAction(GLOBAL_ACTION_HOME)
+                  val intent = Intent(this, ActiveFocusActivity::class.java).apply {
+                      addFlags(
+                          Intent.FLAG_ACTIVITY_NEW_TASK or
+                              Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                              Intent.FLAG_ACTIVITY_SINGLE_TOP
+                      )
+                  }
+                  startActivity(intent)
+              }
+
+              override fun onInterrupt() {}
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/service/FocusSessionService.kt
+          package com.focusedmode.app.service
+
+          import android.app.AlarmManager
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Build
+          import android.os.IBinder
+          import androidx.core.app.NotificationCompat
+          import com.focusedmode.app.admin.FocusEnforcementManager
+          import com.focusedmode.app.data.ActiveSessionState
+          import com.focusedmode.app.data.SessionStateStore
+          import com.focusedmode.app.data.db.FocusDatabase
+          import com.focusedmode.app.data.db.FocusSessionLogEntity
+          import com.focusedmode.app.receiver.SessionExpireReceiver
+          import com.focusedmode.app.ui.ActiveFocusActivity
+          import kotlinx.coroutines.CoroutineScope
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.Job
+          import kotlinx.coroutines.NonCancellable
+          import kotlinx.coroutines.SupervisorJob
+          import kotlinx.coroutines.cancel
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          import kotlinx.coroutines.isActive
+          import kotlinx.coroutines.launch
+          import kotlinx.coroutines.withContext
+          import java.util.Locale
+
+          class FocusSessionService : Service() {
+
+              private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+              private lateinit var sessionStore: SessionStateStore
+              private lateinit var enforcementManager: FocusEnforcementManager
+              private lateinit var notificationManager: NotificationManager
+
+              private var timerJob: Job? = null
+              private var isExpiring = false
+
+              override fun onCreate() {
+                  super.onCreate()
+                  sessionStore = SessionStateStore(this)
+                  enforcementManager = FocusEnforcementManager(this)
+                  notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                  createNotificationChannel()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  when (intent?.action) {
+                      ACTION_START_OR_RESUME -> startOrResumeSession()
+                      ACTION_EXPIRE_NOW -> {
+                          ensureForeground(sessionStore.getActiveSession()?.profileName ?: "Focus", 0L)
+                          expireSession(completed = true)
+                      }
+                      ACTION_EMERGENCY_ABORT -> {
+                          ensureForeground(sessionStore.getActiveSession()?.profileName ?: "Focus", 0L)
+                          expireSession(completed = false)
+                      }
+                  }
+                  return START_STICKY
+              }
+
+              private fun ensureForeground(profileName: String, remainingMs: Long) {
+                  startForeground(NOTIFICATION_ID, buildNotification(profileName, remainingMs))
+              }
+
+              private fun startOrResumeSession() {
+                  val state = sessionStore.getActiveSession()
+                  if (state == null || !state.isActive) {
+                      ensureForeground("Focus", 0L)
+                      stopForeground(STOP_FOREGROUND_REMOVE)
+                      stopSelf()
+                      return
+                  }
+
+                  if (state.remainingMs() <= 0L) {
+                      ensureForeground(state.profileName, 0L)
+                      expireSession(completed = true)
+                      return
+                  }
+
+                  isExpiring = false
+                  ensureForeground(state.profileName, state.remainingMs())
+
+                  if (enforcementManager.isDeviceOwner()) {
+                      enforcementManager.applySessionPolicies(
+                          allowedUserPackages = state.allowedPackages,
+                          strictMode = state.strictMode,
+                          blockUninstall = state.blockUninstall
+                      )
+                  }
+
+                  scheduleExactExpirationAlarm(state.endTimeEpochMs)
+
+                  timerJob?.cancel()
+                  timerJob = scope.launch {
+                      while (isActive) {
+                          val current = sessionStore.getActiveSession() ?: break
+                          val remaining = current.remainingMs()
+                          _remainingMillisFlow.value = remaining
+                          _activeSessionFlow.value = current
+
+                          if (remaining <= 0L) {
+                              withContext(Dispatchers.Main) {
+                                  expireSession(completed = true)
+                              }
+                              break
+                          }
+
+                          notificationManager.notify(
+                              NOTIFICATION_ID,
+                              buildNotification(current.profileName, remaining)
+                          )
+
+                          delay(1000L)
+                      }
+                  }
+              }
+
+              private fun expireSession(completed: Boolean) {
+                  if (isExpiring) return
+                  isExpiring = true
+
+                  timerJob?.cancel()
+                  val state = sessionStore.getActiveSession()
+
+                  if (enforcementManager.isDeviceOwner()) {
+                      enforcementManager.clearSessionPolicies()
+                  }
+                  cancelExactExpirationAlarm()
+                  sessionStore.clearSession()
+                  _remainingMillisFlow.value = 0L
+                  _activeSessionFlow.value = null
+
+                  val appContext = applicationContext
+                  scope.launch(Dispatchers.IO + NonCancellable) {
+                      if (state != null) {
+                          val now = System.currentTimeMillis()
+                          val actualMs = (now - state.startTimeEpochMs).coerceIn(0L, state.plannedDurationMs)
+                          FocusDatabase.getInstance(appContext).focusDao().insertSessionLog(
+                              FocusSessionLogEntity(
+                                  profileId = state.profileId,
+                                  profileName = state.profileName,
+                                  startTimeEpochMs = state.startTimeEpochMs,
+                                  endTimeEpochMs = now,
+                                  plannedDurationMs = state.plannedDurationMs,
+                                  actualDurationMs = if (completed) state.plannedDurationMs else actualMs,
+                                  completed = completed
+                              )
+                          )
+                      }
+                      withContext(Dispatchers.Main) {
+                          sendBroadcast(Intent(ACTION_SESSION_ENDED_UI).setPackage(appContext.packageName))
+                          stopForeground(STOP_FOREGROUND_REMOVE)
+                          stopSelf()
+                      }
+                  }
+              }
+
+              private fun scheduleExactExpirationAlarm(endEpochMs: Long) {
+                  val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                  val intent = Intent(this, SessionExpireReceiver::class.java)
+                  val pi = PendingIntent.getBroadcast(
+                      this,
+                      1001,
+                      intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                      alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endEpochMs, pi)
+                  } else {
+                      alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endEpochMs, pi)
+                  }
+              }
+
+              private fun cancelExactExpirationAlarm() {
+                  val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                  val pi = PendingIntent.getBroadcast(
+                      this,
+                      1001,
+                      Intent(this, SessionExpireReceiver::class.java),
+                      PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                  ) ?: return
+                  alarmManager.cancel(pi)
+              }
+
+              private fun buildNotification(profileName: String, remainingMs: Long): Notification {
+                  val openIntent = PendingIntent.getActivity(
+                      this,
+                      0,
+                      Intent(this, ActiveFocusActivity::class.java),
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  return NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setContentTitle("FocusedMode: $profileName")
+                      .setContentText("Remaining: ${formatDuration(remainingMs)}")
+                      .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                      .setContentIntent(openIntent)
+                      .build()
+              }
+
+              private fun createNotificationChannel() {
+                  val channel = NotificationChannel(
+                      CHANNEL_ID,
+                      "Active Focus Session",
+                      NotificationManager.IMPORTANCE_LOW
+                  ).apply { setShowBadge(false) }
+                  notificationManager.createNotificationChannel(channel)
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onDestroy() {
+                  timerJob?.cancel()
+                  scope.cancel()
+                  super.onDestroy()
+              }
+
+              companion object {
+                  const val CHANNEL_ID = "focused_mode_session_channel"
+                  const val NOTIFICATION_ID = 4201
+                  const val ACTION_START_OR_RESUME = "com.focusedmode.START_OR_RESUME"
+                  const val ACTION_EXPIRE_NOW = "com.focusedmode.EXPIRE_NOW"
+                  const val ACTION_EMERGENCY_ABORT = "com.focusedmode.EMERGENCY_ABORT"
+                  const val ACTION_SESSION_ENDED_UI = "com.focusedmode.SESSION_ENDED_UI"
+
+                  private val _remainingMillisFlow = MutableStateFlow(0L)
+                  val remainingMillisFlow = _remainingMillisFlow.asStateFlow()
+
+                  private val _activeSessionFlow = MutableStateFlow<ActiveSessionState?>(null)
+                  val activeSessionFlow = _activeSessionFlow.asStateFlow()
+
+                  fun formatDuration(ms: Long): String {
+                      val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+                      val h = totalSeconds / 3600
+                      val m = (totalSeconds % 3600) / 60
+                      val s = totalSeconds % 60
+                      return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/receiver/BootCompletedReceiver.kt
+          package com.focusedmode.app.receiver
+
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import com.focusedmode.app.data.SessionStateStore
+          import com.focusedmode.app.service.FocusSessionService
+          import com.focusedmode.app.ui.ActiveFocusActivity
+
+          class BootCompletedReceiver : BroadcastReceiver() {
+              override fun onReceive(context: Context, intent: Intent) {
+                  val store = SessionStateStore(context)
+                  val session = store.getActiveSession() ?: return
+                  if (!session.isActive) return
+
+                  val serviceIntent = Intent(context, FocusSessionService::class.java).apply {
+                      action = if (session.remainingMs() > 0L) {
+                          FocusSessionService.ACTION_START_OR_RESUME
+                      } else {
+                          FocusSessionService.ACTION_EXPIRE_NOW
+                      }
+                  }
+                  context.startForegroundService(serviceIntent)
+
+                  if (session.remainingMs() > 0L && intent.action == Intent.ACTION_BOOT_COMPLETED) {
+                      val uiIntent = Intent(context, ActiveFocusActivity::class.java).apply {
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      }
+                      context.startActivity(uiIntent)
+                  }
+              }
+          }
+
+          class SessionExpireReceiver : BroadcastReceiver() {
+              override fun onReceive(context: Context, intent: Intent) {
+                  val serviceIntent = Intent(context, FocusSessionService::class.java).apply {
+                      action = FocusSessionService.ACTION_EXPIRE_NOW
+                  }
+                  context.startForegroundService(serviceIntent)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/ui/theme/Theme.kt
+          package com.focusedmode.app.ui.theme
+
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.darkColorScheme
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.graphics.Color
+
+          val ObsidianBg = Color(0xFF0A0C12)
+          val SlateCard = Color(0xFF141824)
+          val SlateElevated = Color(0xFF1E2436)
+          val IndigoAccent = Color(0xFF6C63FF)
+          val TealAccent = Color(0xFF2DD4BF)
+          val CrimsonAlert = Color(0xFFEF4444)
+          val AmberWarn = Color(0xFFF59E0B)
+          val TextPrimary = Color(0xFFF3F4F6)
+          val TextSecondary = Color(0xFF9CA3AF)
+
+          private val FocusedDarkColors = darkColorScheme(
+              primary = IndigoAccent,
+              secondary = TealAccent,
+              background = ObsidianBg,
+              surface = SlateCard,
+              surfaceVariant = SlateElevated,
+              onPrimary = Color.White,
+              onBackground = TextPrimary,
+              onSurface = TextPrimary,
+              error = CrimsonAlert
+          )
+
+          @Composable
+          fun FocusedModeTheme(content: @Composable () -> Unit) {
+              MaterialTheme(
+                  colorScheme = FocusedDarkColors,
+                  content = content
+              )
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/viewmodel/FocusViewModel.kt
+          package com.focusedmode.app.viewmodel
+
+          import android.app.Application
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.drawable.Drawable
+          import android.os.SystemClock
+          import androidx.lifecycle.AndroidViewModel
+          import androidx.lifecycle.viewModelScope
+          import com.focusedmode.app.admin.FocusEnforcementManager
+          import com.focusedmode.app.data.ActiveSessionState
+          import com.focusedmode.app.data.SessionStateStore
+          import com.focusedmode.app.data.db.FocusDatabase
+          import com.focusedmode.app.data.db.FocusProfileEntity
+          import com.focusedmode.app.data.db.FocusSessionLogEntity
+          import com.focusedmode.app.service.FocusSessionService
+          import com.focusedmode.app.ui.ActiveFocusActivity
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.flow.*
+          import kotlinx.coroutines.launch
+          import java.time.Instant
+          import java.time.LocalDate
+          import java.time.ZoneId
+
+          data class InstalledAppItem(
+              val packageName: String,
+              val label: String,
+              val icon: Drawable
+          )
+
+          data class DailyStat(
+              val label: String,
+              val minutes: Int
+          )
+
+          class FocusViewModel(application: Application) : AndroidViewModel(application) {
+              private val dao = FocusDatabase.getInstance(application).focusDao()
+              private val sessionStore = SessionStateStore(application)
+              val enforcementManager = FocusEnforcementManager(application)
+
+              val profiles = dao.observeProfiles().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+              private val weekAgoMs = LocalDate.now().minusDays(6)
+                  .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+              val weeklyLogs: StateFlow<List<FocusSessionLogEntity>> = dao.observeLogsSince(weekAgoMs)
+                  .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+              private val _installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
+              val installedApps = _installedApps.asStateFlow()
+
+              init {
+                  loadInstalledApps()
+              }
+
+              fun loadInstalledApps() {
+                  viewModelScope.launch(Dispatchers.IO) {
+                      val pm = getApplication<Application>().packageManager
+                      val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                      val resolved = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+                      val selfPkg = getApplication<Application>().packageName
+
+                      val items = resolved
+                          .map { it.activityInfo.packageName }
+                          .distinct()
+                          .filter { it != selfPkg }
+                          .mapNotNull { pkg ->
+                              try {
+                                  val appInfo = pm.getApplicationInfo(pkg, 0)
+                                  InstalledAppItem(
+                                      packageName = pkg,
+                                      label = pm.getApplicationLabel(appInfo).toString(),
+                                      icon = pm.getApplicationIcon(appInfo)
+                                  )
+                              } catch (_: Exception) { null }
+                          }
+                          .sortedBy { it.label.lowercase() }
+                      _installedApps.value = items
+                  }
+              }
+
+              fun saveProfile(profile: FocusProfileEntity) {
+                  viewModelScope.launch(Dispatchers.IO) { dao.upsertProfile(profile) }
+              }
+
+              fun deleteProfile(profile: FocusProfileEntity) {
+                  viewModelScope.launch(Dispatchers.IO) { dao.deleteProfile(profile) }
+              }
+
+              fun startFocusSession(profile: FocusProfileEntity, overrideMinutes: Int? = null) {
+                  val ctx = getApplication<Application>()
+                  val durationMs = (overrideMinutes ?: profile.durationMinutes).coerceAtLeast(1) * 60_000L
+                  val now = System.currentTimeMillis()
+
+                  val state = ActiveSessionState(
+                      isActive = true,
+                      profileId = profile.id,
+                      profileName = profile.name,
+                      startTimeEpochMs = now,
+                      endTimeEpochMs = now + durationMs,
+                      plannedDurationMs = durationMs,
+                      strictMode = profile.strictMode,
+                      blockUninstall = profile.blockUninstallDuringSession,
+                      allowedPackages = profile.allowedPackagesSet(),
+                      monotonicStartMs = SystemClock.elapsedRealtime()
+                  )
+                  sessionStore.saveActiveSession(state)
+
+                  val svcIntent = Intent(ctx, FocusSessionService::class.java).apply {
+                      action = FocusSessionService.ACTION_START_OR_RESUME
+                  }
+                  ctx.startForegroundService(svcIntent)
+
+                  val uiIntent = Intent(ctx, ActiveFocusActivity::class.java).apply {
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                  ctx.startActivity(uiIntent)
+              }
+
+              fun computeWeeklyChart(logs: List<FocusSessionLogEntity>): List<DailyStat> {
+                  val zone = ZoneId.systemDefault()
+                  val today = LocalDate.now(zone)
+                  return (6 downTo 0).map { daysAgo ->
+                      val date = today.minusDays(daysAgo.toLong())
+                      val mins = logs.filter {
+                          Instant.ofEpochMilli(it.startTimeEpochMs).atZone(zone).toLocalDate() == date
+                      }.sumOf { (it.actualDurationMs / 60_000L).toInt() }
+                      DailyStat(date.dayOfWeek.name.take(3), mins)
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/ui/ActiveFocusActivity.kt
+          package com.focusedmode.app.ui
+
+          import android.content.*
+          import android.content.pm.PackageManager
+          import android.graphics.Bitmap
+          import android.graphics.Canvas
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.OnBackPressedCallback
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.*
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.grid.*
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Call
+          import androidx.compose.material.icons.filled.Lock
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.asImageBitmap
+          import androidx.compose.ui.graphics.drawscope.Stroke
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import com.focusedmode.app.data.SessionStateStore
+          import com.focusedmode.app.service.FocusSessionService
+          import com.focusedmode.app.ui.theme.*
+
+          class ActiveFocusActivity : ComponentActivity() {
+
+              private lateinit var sessionStore: SessionStateStore
+              private var receiverRegistered = false
+
+              private val endReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      finish()
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  sessionStore = SessionStateStore(this)
+
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {}
+                  })
+
+                  setContent {
+                      FocusedModeTheme {
+                          ActiveFocusLauncherScreen(
+                              onLaunchApp = { pkg -> launchAllowedApp(pkg) },
+                              onEmergencyCall = { openEmergencyDialer() },
+                              onGiveUpNonStrict = {
+                                  val intent = Intent(this, FocusSessionService::class.java).apply {
+                                      action = FocusSessionService.ACTION_EMERGENCY_ABORT
+                                  }
+                                  startForegroundService(intent)
+                              }
+                          )
+                      }
+                  }
+              }
+
+              override fun onStart() {
+                  super.onStart()
+                  if (!receiverRegistered) {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                          registerReceiver(
+                              endReceiver,
+                              IntentFilter(FocusSessionService.ACTION_SESSION_ENDED_UI),
+                              RECEIVER_NOT_EXPORTED
+                          )
+                      } else {
+                          registerReceiver(
+                              endReceiver,
+                              IntentFilter(FocusSessionService.ACTION_SESSION_ENDED_UI)
+                          )
+                      }
+                      receiverRegistered = true
+                  }
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  val session = sessionStore.getActiveSession()
+                  if (session == null || !session.isActive || session.remainingMs() <= 0L) {
+                      startActivity(Intent(this, MainActivity::class.java))
+                      finish()
+                  }
+              }
+
+              override fun onStop() {
+                  if (receiverRegistered) {
+                      unregisterReceiver(endReceiver)
+                      receiverRegistered = false
+                  }
+                  super.onStop()
+              }
+
+              private fun launchAllowedApp(packageName: String) {
+                  val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+                  launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  startActivity(launchIntent)
+              }
+
+              private fun openEmergencyDialer() {
+                  val emergencyIntent = Intent("com.android.phone.EmergencyDialer.DIAL").apply {
+                      flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                  }
+                  try {
+                      startActivity(emergencyIntent)
+                  } catch (_: Exception) {
+                      startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")).apply {
+                          flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                      })
+                  }
+              }
+          }
+
+          @Composable
+          fun ActiveFocusLauncherScreen(
+              onLaunchApp: (String) -> Unit,
+              onEmergencyCall: () -> Unit,
+              onGiveUpNonStrict: () -> Unit
+          ) {
+              val context = LocalContext.current
+              val remainingMs by FocusSessionService.remainingMillisFlow.collectAsState()
+              val session by FocusSessionService.activeSessionFlow.collectAsState()
+              val fallbackSession = remember { SessionStateStore(context).getActiveSession() }
+              val active = session ?: fallbackSession
+
+              val allowedApps = remember(active?.allowedPackages) {
+                  val pm = context.packageManager
+                  (active?.allowedPackages ?: emptySet()).mapNotNull { pkg ->
+                      try {
+                          val info = pm.getApplicationInfo(pkg, 0)
+                          Triple(pkg, pm.getApplicationLabel(info).toString(), pm.getApplicationIcon(info))
+                      } catch (_: PackageManager.NameNotFoundException) { null }
+                  }.sortedBy { it.second }
+              }
+
+              val progress = if (active != null && active.plannedDurationMs > 0) {
+                  (remainingMs.toFloat() / active.plannedDurationMs.toFloat()).coerceIn(0f, 1f)
+              } else 0f
+
+              Surface(modifier = Modifier.fillMaxSize(), color = ObsidianBg) {
+                  Column(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .statusBarsPadding()
+                          .navigationBarsPadding()
+                          .padding(20.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally
+                  ) {
+                      Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          modifier = Modifier
+                              .clip(RoundedCornerShape(50))
+                              .background(SlateCard)
+                              .padding(horizontal = 16.dp, vertical = 8.dp)
+                      ) {
+                          Icon(
+                              Icons.Default.Lock,
+                              contentDescription = null,
+                              tint = if (active?.strictMode == true) CrimsonAlert else TealAccent,
+                              modifier = Modifier.size(16.dp)
+                          )
+                          Spacer(Modifier.width(8.dp))
+                          Text(
+                              text = "${active?.profileName ?: "Focus"} • ${if (active?.strictMode == true) "STRICT" else "STANDARD"}",
+                              color = TextPrimary,
+                              fontSize = 13.sp,
+                              fontWeight = FontWeight.SemiBold
+                          )
+                      }
+
+                      Spacer(Modifier.height(24.dp))
+
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.size(210.dp)) {
+                          Canvas(modifier = Modifier.fillMaxSize()) {
+                              val stroke = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
+                              drawArc(
+                                  color = SlateElevated,
+                                  startAngle = -90f,
+                                  sweepAngle = 360f,
+                                  useCenter = false,
+                                  style = stroke
+                              )
+                              drawArc(
+                                  color = IndigoAccent,
+                                  startAngle = -90f,
+                                  sweepAngle = 360f * progress,
+                                  useCenter = false,
+                                  style = stroke
+                              )
+                          }
+                          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                              Text(
+                                  text = FocusSessionService.formatDuration(remainingMs),
+                                  fontSize = 34.sp,
+                                  fontWeight = FontWeight.Bold,
+                                  color = TextPrimary
+                              )
+                              Text("Remaining", fontSize = 12.sp, color = TextSecondary)
+                          }
+                      }
+
+                      Spacer(Modifier.height(24.dp))
+
+                      Text(
+                          text = "ALLOWED APPS (${allowedApps.size})",
+                          fontSize = 12.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = TextSecondary,
+                          modifier = Modifier.align(Alignment.Start)
+                      )
+                      Spacer(Modifier.height(12.dp))
+
+                      if (allowedApps.isEmpty()) {
+                          Box(
+                              modifier = Modifier
+                                  .weight(1f)
+                                  .fillMaxWidth()
+                                  .clip(RoundedCornerShape(16.dp))
+                                  .background(SlateCard),
+                              contentAlignment = Alignment.Center
+                          ) {
+                              Text("No distracting apps allowed.\nStay focused!", color = TextSecondary)
+                          }
+                      } else {
+                          LazyVerticalGrid(
+                              columns = GridCells.Fixed(3),
+                              modifier = Modifier.weight(1f),
+                              horizontalArrangement = Arrangement.spacedBy(12.dp),
+                              verticalArrangement = Arrangement.spacedBy(16.dp)
+                          ) {
+                              items(allowedApps, key = { it.first }) { (pkg, label, drawable) ->
+                                  val bitmap = remember(pkg) {
+                                      val bmp = Bitmap.createBitmap(
+                                          drawable.intrinsicWidth.coerceAtLeast(1),
+                                          drawable.intrinsicHeight.coerceAtLeast(1),
+                                          Bitmap.Config.ARGB_8888
+                                      )
+                                      val canvas = Canvas(bmp)
+                                      drawable.setBounds(0, 0, canvas.width, canvas.height)
+                                      drawable.draw(canvas)
+                                      bmp.asImageBitmap()
+                                  }
+                                  Column(
+                                      horizontalAlignment = Alignment.CenterHorizontally,
+                                      modifier = Modifier
+                                          .clip(RoundedCornerShape(16.dp))
+                                          .background(SlateCard)
+                                          .clickable { onLaunchApp(pkg) }
+                                          .padding(12.dp)
+                                  ) {
+                                      Image(bitmap = bitmap, contentDescription = label, modifier = Modifier.size(48.dp))
+                                      Spacer(Modifier.height(8.dp))
+                                      Text(
+                                          text = label,
+                                          color = TextPrimary,
+                                          fontSize = 12.sp,
+                                          maxLines = 1,
+                                          overflow = TextOverflow.Ellipsis
+                                      )
+                                  }
+                              }
+                          }
+                      }
+
+                      Spacer(Modifier.height(16.dp))
+
+                      Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.spacedBy(12.dp)
+                      ) {
+                          OutlinedButton(
+                              onClick = onEmergencyCall,
+                              modifier = Modifier.weight(1f).height(52.dp),
+                              colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonAlert),
+                              border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.6f))
+                          ) {
+                              Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                              Spacer(Modifier.width(8.dp))
+                              Text("Emergency Call")
+                          }
+
+                          if (active?.strictMode == false) {
+                              Button(
+                                  onClick = onGiveUpNonStrict,
+                                  modifier = Modifier.weight(1f).height(52.dp),
+                                  colors = ButtonDefaults.buttonColors(containerColor = SlateElevated)
+                              ) {
+                                  Text("End Session", color = TextPrimary)
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/focusedmode/app/ui/MainActivity.kt
+          package com.focusedmode.app.ui
+
+          import android.content.Intent
+          import android.os.Bundle
+          import android.provider.Settings
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.*
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.*
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.automirrored.filled.ArrowBack
+          import androidx.compose.material.icons.filled.*
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.geometry.CornerRadius
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.lifecycle.viewmodel.compose.viewModel
+          import com.focusedmode.app.admin.FocusDeviceAdminReceiver
+          import com.focusedmode.app.data.SessionStateStore
+          import com.focusedmode.app.data.db.FocusProfileEntity
+          import com.focusedmode.app.ui.theme.*
+          import com.focusedmode.app.viewmodel.DailyStat
+          import com.focusedmode.app.viewmodel.FocusViewModel
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val active = SessionStateStore(this).getActiveSession()
+                  if (active != null && active.isActive && active.remainingMs() > 0L) {
+                      startActivity(Intent(this, ActiveFocusActivity::class.java))
+                      finish()
+                      return
+                  }
+
+                  setContent {
+                      FocusedModeTheme {
+                          FocusedModeMainNav()
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun FocusedModeMainNav(vm: FocusViewModel = viewModel()) {
+              var selectedTab by remember { mutableIntStateOf(0) }
+              var editingProfile by remember { mutableStateOf<FocusProfileEntity?>(null) }
+              var showEditor by remember { mutableStateOf(false) }
+
+              if (showEditor) {
+                  ProfileEditorScreen(
+                      initial = editingProfile,
+                      vm = vm,
+                      onDone = { showEditor = false; editingProfile = null }
+                  )
+                  return
+              }
+
+              Scaffold(
+                  containerColor = ObsidianBg,
+                  bottomBar = {
+                      NavigationBar(containerColor = SlateCard) {
+                          NavigationBarItem(
+                              selected = selectedTab == 0,
+                              onClick = { selectedTab = 0 },
+                              icon = { Icon(Icons.Default.Bolt, null) },
+                              label = { Text("Focus") }
+                          )
+                          NavigationBarItem(
+                              selected = selectedTab == 1,
+                              onClick = { selectedTab = 1 },
+                              icon = { Icon(Icons.Default.BarChart, null) },
+                              label = { Text("Stats") }
+                          )
+                          NavigationBarItem(
+                              selected = selectedTab == 2,
+                              onClick = { selectedTab = 2 },
+                              icon = { Icon(Icons.Default.Shield, null) },
+                              label = { Text("Protection") }
+                          )
+                      }
+                  },
+                  floatingActionButton = {
+                      if (selectedTab == 0) {
+                          FloatingActionButton(
+                              onClick = { editingProfile = null; showEditor = true },
+                              containerColor = IndigoAccent
+                          ) {
+                              Icon(Icons.Default.Add, contentDescription = "New Profile", tint = Color.White)
+                          }
+                      }
+                  }
+              ) { padding ->
+                  Box(modifier = Modifier.padding(padding)) {
+                      when (selectedTab) {
+                          0 -> DashboardScreen(
+                              vm = vm,
+                              onEdit = { editingProfile = it; showEditor = true }
+                          )
+                          1 -> StatisticsScreen(vm = vm)
+                          2 -> ProtectionSetupScreen(vm = vm)
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun DashboardScreen(vm: FocusViewModel, onEdit: (FocusProfileEntity) -> Unit) {
+              val profiles by vm.profiles.collectAsState()
+              val isDeviceOwner = remember { vm.enforcementManager.isDeviceOwner() }
+              var selectedDurationProfile by remember { mutableStateOf<FocusProfileEntity?>(null) }
+
+              Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
+                  Text("FocusedMode", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                  Text(
+                      text = if (isDeviceOwner) "Device Owner Active • Hardware Lock Ready"
+                      else "Standard Guard Mode • Accessibility Recommended",
+                      fontSize = 13.sp,
+                      color = if (isDeviceOwner) TealAccent else AmberWarn
+                  )
+
+                  Spacer(Modifier.height(20.dp))
+
+                  LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                      items(profiles, key = { it.id }) { profile ->
+                          val count = profile.allowedPackagesSet().size
+                          Card(
+                              colors = CardDefaults.cardColors(containerColor = SlateCard),
+                              shape = RoundedCornerShape(18.dp),
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Column(modifier = Modifier.padding(18.dp)) {
+                                  Row(verticalAlignment = Alignment.CenterVertically) {
+                                      Column(modifier = Modifier.weight(1f)) {
+                                          Text(profile.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                          Text(
+                                              "${profile.durationMinutes} min • $count allowed apps" +
+                                                  if (profile.strictMode) " • Strict" else "",
+                                              fontSize = 13.sp,
+                                              color = TextSecondary
+                                          )
+                                      }
+                                      IconButton(onClick = { onEdit(profile) }) {
+                                          Icon(Icons.Default.Edit, contentDescription = "Edit", tint = TextSecondary)
+                                      }
+                                      IconButton(onClick = { vm.deleteProfile(profile) }) {
+                                          Icon(Icons.Default.Delete, contentDescription = "Delete", tint = TextSecondary)
+                                      }
+                                  }
+                                  Spacer(Modifier.height(14.dp))
+                                  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                      Button(
+                                          onClick = { vm.startFocusSession(profile) },
+                                          modifier = Modifier.weight(1f),
+                                          colors = ButtonDefaults.buttonColors(containerColor = IndigoAccent)
+                                      ) {
+                                          Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                          Spacer(Modifier.width(6.dp))
+                                          Text("Start ${profile.durationMinutes}m")
+                                      }
+                                      OutlinedButton(onClick = { selectedDurationProfile = profile }) {
+                                          Text("Custom Time", color = TextPrimary)
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              selectedDurationProfile?.let { profile ->
+                  var customMins by remember { mutableIntStateOf(profile.durationMinutes) }
+                  AlertDialog(
+                      onDismissRequest = { selectedDurationProfile = null },
+                      containerColor = SlateCard,
+                      title = { Text("Choose Duration (${profile.name})", color = TextPrimary) },
+                      text = {
+                          Column {
+                              Text("$customMins minutes", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TealAccent)
+                              Slider(
+                                  value = customMins.toFloat(),
+                                  onValueChange = { customMins = it.toInt() },
+                                  valueRange = 5f..240f
+                              )
+                          }
+                      },
+                      confirmButton = {
+                          Button(onClick = {
+                              selectedDurationProfile = null
+                              vm.startFocusSession(profile, overrideMinutes = customMins)
+                          }) { Text("Start Focus") }
+                      },
+                      dismissButton = {
+                          TextButton(onClick = { selectedDurationProfile = null }) { Text("Cancel") }
+                      }
+                  )
+              }
+          }
+
+          @Composable
+          fun ProfileEditorScreen(
+              initial: FocusProfileEntity?,
+              vm: FocusViewModel,
+              onDone: () -> Unit
+          ) {
+              val installedApps by vm.installedApps.collectAsState()
+              var name by remember { mutableStateOf(initial?.name ?: "") }
+              var duration by remember { mutableIntStateOf(initial?.durationMinutes ?: 30) }
+              var strict by remember { mutableStateOf(initial?.strictMode ?: true) }
+              var blockUninstall by remember { mutableStateOf(initial?.blockUninstallDuringSession ?: true) }
+              var selectedPkgs by remember { mutableStateOf(initial?.allowedPackagesSet() ?: emptySet()) }
+              var search by remember { mutableStateOf("") }
+
+              Scaffold(
+                  containerColor = ObsidianBg,
+                  topBar = {
+                      Row(
+                          modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp),
+                          verticalAlignment = Alignment.CenterVertically
+                      ) {
+                          IconButton(onClick = onDone) {
+                              Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = TextPrimary)
+                          }
+                          Text(
+                              if (initial == null) "Create Focus Profile" else "Edit Profile",
+                              fontSize = 20.sp,
+                              fontWeight = FontWeight.Bold,
+                              color = TextPrimary,
+                              modifier = Modifier.weight(1f)
+                          )
+                          Button(
+                              enabled = name.isNotBlank(),
+                              onClick = {
+                                  vm.saveProfile(
+                                      FocusProfileEntity(
+                                          id = initial?.id ?: 0L,
+                                          name = name.trim(),
+                                          durationMinutes = duration,
+                                          strictMode = strict,
+                                          blockUninstallDuringSession = blockUninstall,
+                                          allowedPackagesCsv = selectedPkgs.joinToString(",")
+                                      )
+                                  )
+                                  onDone()
+                              }
+                          ) { Text("Save") }
+                      }
+                  }
+              ) { padding ->
+                  Column(modifier = Modifier.padding(padding).padding(horizontal = 20.dp)) {
+                      OutlinedTextField(
+                          value = name,
+                          onValueChange = { name = it },
+                          label = { Text("Profile Name") },
+                          modifier = Modifier.fillMaxWidth(),
+                          singleLine = true
+                      )
+                      Spacer(Modifier.height(12.dp))
+                      Text("Default Duration: $duration min", color = TextPrimary, fontWeight = FontWeight.Medium)
+                      Slider(value = duration.toFloat(), onValueChange = { duration = it.toInt() }, valueRange = 5f..240f)
+
+                      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                          Column(modifier = Modifier.weight(1f)) {
+                              Text("Strict Mode", color = TextPrimary, fontWeight = FontWeight.Medium)
+                              Text("Restricts Android Settings & hides Stop button", fontSize = 12.sp, color = TextSecondary)
+                          }
+                          Switch(checked = strict, onCheckedChange = { strict = it })
+                      }
+                      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                          Column(modifier = Modifier.weight(1f)) {
+                              Text("Anti-Uninstall Friction", color = TextPrimary, fontWeight = FontWeight.Medium)
+                              Text("Blocks uninstall screens via Accessibility Guard", fontSize = 12.sp, color = TextSecondary)
+                          }
+                          Switch(checked = blockUninstall, onCheckedChange = { blockUninstall = it })
+                      }
+
+                      Spacer(Modifier.height(12.dp))
+                      OutlinedTextField(
+                          value = search,
+                          onValueChange = { search = it },
+                          label = { Text("Search allowed apps (${selectedPkgs.size} selected)") },
+                          modifier = Modifier.fillMaxWidth(),
+                          singleLine = true
+                      )
+                      Spacer(Modifier.height(8.dp))
+
+                      val filtered = installedApps.filter { it.label.contains(search, ignoreCase = true) }
+                      LazyColumn(modifier = Modifier.weight(1f)) {
+                          items(filtered, key = { it.packageName }) { app ->
+                              val checked = app.packageName in selectedPkgs
+                              Row(
+                                  modifier = Modifier
+                                      .fillMaxWidth()
+                                      .clickable {
+                                          selectedPkgs = if (checked) selectedPkgs - app.packageName else selectedPkgs + app.packageName
+                                      }
+                                      .padding(vertical = 10.dp),
+                                  verticalAlignment = Alignment.CenterVertically
+                              ) {
+                                  Column(modifier = Modifier.weight(1f)) {
+                                      Text(app.label, color = TextPrimary, fontSize = 15.sp)
+                                      Text(app.packageName, color = TextSecondary, fontSize = 11.sp)
+                                  }
+                                  Checkbox(
+                                      checked = checked,
+                                      onCheckedChange = { isChecked ->
+                                          selectedPkgs = if (isChecked) selectedPkgs + app.packageName else selectedPkgs - app.packageName
+                                      }
+                                  )
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun StatisticsScreen(vm: FocusViewModel) {
+              val logs by vm.weeklyLogs.collectAsState()
+              val chartData = remember(logs) { vm.computeWeeklyChart(logs) }
+              val todayMinutes = chartData.lastOrNull()?.minutes ?: 0
+              val weeklyMinutes = chartData.sumOf { it.minutes }
+
+              Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
+                  Text("Focus Statistics", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                  Spacer(Modifier.height(16.dp))
+
+                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                      StatCard("Today", "${todayMinutes}m", TealAccent, Modifier.weight(1f))
+                      StatCard("This Week", "${weeklyMinutes / 60}h ${weeklyMinutes % 60}m", IndigoAccent, Modifier.weight(1f))
+                      StatCard("Sessions", "${logs.size}", TextPrimary, Modifier.weight(1f))
+                  }
+
+                  Spacer(Modifier.height(24.dp))
+                  Text("Last 7 Days (Minutes)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                  Spacer(Modifier.height(12.dp))
+
+                  WeeklyBarChart(chartData)
+
+                  Spacer(Modifier.height(20.dp))
+                  Text("Recent Sessions", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                  Spacer(Modifier.height(8.dp))
+
+                  LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      items(logs.take(15), key = { it.id }) { log ->
+                          Row(
+                              modifier = Modifier
+                                  .fillMaxWidth()
+                                  .clip(RoundedCornerShape(12.dp))
+                                  .background(SlateCard)
+                                  .padding(14.dp),
+                              horizontalArrangement = Arrangement.SpaceBetween
+                          ) {
+                              Column {
+                                  Text(log.profileName, color = TextPrimary, fontWeight = FontWeight.Medium)
+                                  Text(
+                                      if (log.completed) "Completed" else "Ended Early",
+                                      fontSize = 12.sp,
+                                      color = if (log.completed) TealAccent else AmberWarn
+                                  )
+                              }
+                              Text("${log.actualDurationMs / 60_000L} min", color = IndigoAccent, fontWeight = FontWeight.Bold)
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun StatCard(title: String, value: String, accent: Color, modifier: Modifier) {
+              Column(
+                  modifier = modifier
+                      .clip(RoundedCornerShape(16.dp))
+                      .background(SlateCard)
+                      .padding(14.dp)
+              ) {
+                  Text(title, fontSize = 12.sp, color = TextSecondary)
+                  Spacer(Modifier.height(4.dp))
+                  Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = accent)
+              }
+          }
+
+          @Composable
+          fun WeeklyBarChart(data: List<DailyStat>) {
+              val maxVal = (data.maxOfOrNull { it.minutes } ?: 60).coerceAtLeast(30)
+              Column(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(16.dp))
+                      .background(SlateCard)
+                      .padding(16.dp)
+              ) {
+                  Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
+                      val barWidth = size.width / (data.size * 2f)
+                      data.forEachIndexed { idx, stat ->
+                          val ratio = stat.minutes.toFloat() / maxVal.toFloat()
+                          val barHeight = size.height * ratio
+                          val x = (idx * 2f + 0.5f) * barWidth
+                          drawRoundRect(
+                              color = if (idx == data.lastIndex) TealAccent else IndigoAccent,
+                              topLeft = Offset(x, size.height - barHeight),
+                              size = Size(barWidth, barHeight.coerceAtLeast(6f)),
+                              cornerRadius = CornerRadius(12f, 12f)
+                          )
+                      }
+                  }
+                  Spacer(Modifier.height(8.dp))
+                  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                      data.forEach { Text(it.label, fontSize = 11.sp, color = TextSecondary) }
+                  }
+              }
+          }
+
+          @Composable
+          fun ProtectionSetupScreen(vm: FocusViewModel) {
+              val context = LocalContext.current
+              val isDeviceOwner = vm.enforcementManager.isDeviceOwner()
+              val isAdmin = vm.enforcementManager.isDeviceAdmin()
+
+              Column(
+                  modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                  Text("Protection & Setup", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+
+                  PermissionCard(
+                      title = "1. Accessibility Guard (Required)",
+                      desc = "Blocks non-allowed apps & Android Settings during Strict Mode.",
+                      actionLabel = "Open Accessibility Settings",
+                      onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                  )
+                  PermissionCard(
+                      title = "2. Usage Access (Optional)",
+                      desc = "Lets Android track foreground app usage if needed.",
+                      actionLabel = "Grant Usage Access",
+                      onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                  )
+                  PermissionCard(
+                      title = "3. Device Administrator (${if (isAdmin) "Active" else "Inactive"})",
+                      desc = "Adds extra friction when trying to uninstall in Standard Mode.",
+                      actionLabel = "Activate Device Admin",
+                      onClick = {
+                          val intent = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                              putExtra(
+                                  android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                                  FocusDeviceAdminReceiver.getComponentName(context)
+                              )
+                          }
+                          context.startActivity(intent)
+                      }
+                  )
+
+                  Card(colors = CardDefaults.cardColors(containerColor = SlateCard), shape = RoundedCornerShape(16.dp)) {
+                      Column(modifier = Modifier.padding(16.dp)) {
+                          Text(
+                              text = if (isDeviceOwner) "Device Owner: ACTIVE (ADB Provisioned)"
+                              else "Device Owner: Not Provisioned (Standard Mode)",
+                              fontWeight = FontWeight.Bold,
+                              color = if (isDeviceOwner) TealAccent else AmberWarn
+                          )
+                          Spacer(Modifier.height(6.dp))
+                          Text(
+                              "Standard Mode uses the Accessibility Guard above. Optional ADB Device Owner provisioning is only for dedicated devices with no accounts signed in.",
+                              fontSize = 12.sp,
+                              color = TextSecondary
+                          )
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun PermissionCard(title: String, desc: String, actionLabel: String, onClick: () -> Unit) {
+              Card(colors = CardDefaults.cardColors(containerColor = SlateCard), shape = RoundedCornerShape(16.dp)) {
+                  Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                      Text(title, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                      Spacer(Modifier.height(4.dp))
+                      Text(desc, fontSize = 12.sp, color = TextSecondary)
+                      Spacer(Modifier.height(10.dp))
+                      Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = SlateElevated)) {
+                          Text(actionLabel, color = TealAccent)
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload APK for Download
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocusedMode-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
